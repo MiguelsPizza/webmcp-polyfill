@@ -189,6 +189,8 @@ test("cross-origin frames require tools delegation before using the API", async 
     return Promise.all(
       [
         context.registerTool({ name: "denied", description: "Denied", execute: () => null }),
+        // The policy is checked before the tool's name.
+        context.registerTool({ name: "has space", description: "Denied", execute: () => null }),
         context.getTools(),
       ].map((pending) =>
         pending.then(
@@ -199,7 +201,7 @@ test("cross-origin frames require tools delegation before using the API", async 
     );
   });
 
-  expect(result).toEqual(["NotAllowedError", "NotAllowedError"]);
+  expect(result).toEqual(["NotAllowedError", "NotAllowedError", "NotAllowedError"]);
 });
 
 test("a frame without tools permission cannot execute a Tool from its parent", async ({

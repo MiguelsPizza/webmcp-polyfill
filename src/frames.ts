@@ -109,6 +109,15 @@ export class FrameBridge {
     return this.#documentAllowed(this.#document);
   }
 
+  // allowed() without waiting on other frames: undefined when only a cross-origin parent can answer.
+  allowedNow(): boolean | undefined {
+    if (this.#hidden) {
+      return false;
+    }
+    const permission = localPermission(this.#document);
+    return typeof permission === "boolean" ? permission : undefined;
+  }
+
   async getTools(fromOrigins: string[]): Promise<ToolSnapshot[]> {
     await this.#started.promise;
     const ownOrigin = this.#window.origin;
@@ -442,30 +451,11 @@ export class FrameBridge {
   }
 
   async #documentAllowed(owner: Document): Promise<boolean> {
-    const view = activeWindow(owner);
-    if (!view) {
-      return false;
+    const permission = localPermission(owner);
+    if (typeof permission === "boolean") {
+      return permission;
     }
-    const policy = readToolsPolicy(owner);
-    if (policy !== undefined) {
-      return policy;
-    }
-    if (view === view.parent) {
-      return true;
-    }
-    // Firefox has no ancestorOrigins; there the parent is simply tried.
-    const parentOrigin = view.location.ancestorOrigins?.[0];
-    const parentDocument = readDocument(
-      view.parent,
-      parentOrigin === undefined || parentOrigin === view.origin,
-    );
-    if (!parentDocument) {
-      return this.#parentPermission(view, view.origin);
-    }
-    return (
-      childAllowed(parentDocument, view, view.origin) &&
-      (await this.#documentAllowed(parentDocument))
-    );
+    return this.#parentPermission(permission, permission.origin);
   }
 
   async #sourceAllowed(source: Window, origin: string): Promise<boolean> {
@@ -616,6 +606,32 @@ export class FrameBridge {
       }
     };
   }
+}
+
+// Whether owner may use the API, as far as readable documents tell. Returns the window whose
+// cross-origin parent must be asked when that is as far as they go.
+function localPermission(owner: Document): boolean | Window {
+  const view = activeWindow(owner);
+  if (!view) {
+    return false;
+  }
+  const policy = readToolsPolicy(owner);
+  if (policy !== undefined) {
+    return policy;
+  }
+  if (view === view.parent) {
+    return true;
+  }
+  // Firefox has no ancestorOrigins; there the parent is simply tried.
+  const parentOrigin = view.location.ancestorOrigins?.[0];
+  const parentDocument = readDocument(
+    view.parent,
+    parentOrigin === undefined || parentOrigin === view.origin,
+  );
+  if (!parentDocument) {
+    return view;
+  }
+  return childAllowed(parentDocument, view, view.origin) && localPermission(parentDocument);
 }
 
 function childAllowed(owner: Document, child: Window, origin: string): boolean {
